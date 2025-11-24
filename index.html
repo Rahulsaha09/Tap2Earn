@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="english">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Tap-to-Earn (Demo)</title>
+  <style>
+    /* Simple clean styles — দরকার হলে বদলাও */
+    :root{--bg:#0f172a;--card:#0b1220;--accent:#ffdd57;--muted:#9aa7bf}
+    *{box-sizing:border-box;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,"Noto Sans Bengali",sans-serif}
+    body{margin:0;background:linear-gradient(180deg,#071028 0%, #0b1220 100%);color:#e6eef8;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+    .card{width:100%;max-width:420px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:16px;padding:18px;box-shadow:0 6px 24px rgba(2,6,23,0.6)}
+    h1{margin:0 0 6px;font-size:20px}
+    p.lead{margin:0 0 14px;color:var(--muted)}
+    .stats{display:flex;gap:8px;margin-bottom:14px}
+    .stat{flex:1;background:rgba(255,255,255,0.02);padding:12px;border-radius:10px;text-align:center}
+    .stat .num{font-size:20px;font-weight:700;color:var(--accent)}
+    .btn{display:inline-block;background:linear-gradient(90deg,#2dd4bf,#06b6d4);color:#042027;padding:14px 18px;border-radius:12px;font-weight:700;text-decoration:none;border:none;cursor:pointer}
+    .tap-area{height:160px;border-radius:12px;background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.02));display:flex;align-items:center;justify-content:center;flex-direction:column;margin-bottom:14px;user-select:none}
+    .tap-count{font-size:44px;font-weight:800;color:var(--accent);margin:6px 0}
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    small{color:var(--muted)}
+    .mini{padding:8px 10px;border-radius:10px;background:rgba(255,255,255,0.02);cursor:pointer;border:none;color:inherit}
+    .center{display:flex;gap:8px;align-items:center;justify-content:center}
+    footer{margin-top:12px;text-align:center;color:var(--muted);font-size:12px}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Tap-to-Earn (Demo)</h1>
+    <p class="lead">প্রতিটি tap = coin। Auto-mine, booster, এবং local save আছে। (Demo)</p>
+
+    <div class="stats">
+      <div class="stat">
+        <div style="font-size:12px">Balance</div>
+        <div class="num" id="balance">0</div>
+      </div>
+      <div class="stat">
+        <div style="font-size:12px">Taps</div>
+        <div class="num" id="taps">0</div>
+      </div>
+    </div>
+
+    <div class="tap-area" id="tapArea">
+      <div style="font-size:12px">Tap the circle</div>
+      <div class="tap-count" id="tapCount">+0</div>
+      <button class="btn" id="tapBtn">TAP</button>
+    </div>
+
+    <div class="controls center">
+      <button class="mini" id="buyAuto">Buy Auto-Miner (50)</button>
+      <button class="mini" id="buyBoost">Buy x2 Boost (100) - 30s</button>
+      <button class="mini" id="reset">Reset</button>
+    </div>
+
+    <div style="margin-top:10px">
+      <small>Auto miner: <span id="autoRate">0</span>/s · Boost: <span id="boostStatus">off</span></small>
+    </div>
+
+    <footer>
+      Tested in Acode preview · Data saved locally (localStorage). Server validation recommended for real payouts.
+    </footer>
+  </div>
+
+<script>
+/* ---------- GAME LOGIC (simple, client-only demo) ---------- */
+
+const BALANCE_KEY = 't2e_balance_v1';
+const STATE_KEY = 't2e_state_v1';
+
+let state = {
+  balance: 0,
+  taps: 0,
+  tapPower: 1,        // coins per tap
+  autoMinerCount: 0,  // number of autos
+  autoRatePerMiner: 1,// coins / sec per miner
+  boostActiveUntil: 0 // timestamp ms
+};
+
+// load saved state
+function loadState(){
+  try{
+    const raw = localStorage.getItem(STATE_KEY);
+    if(raw) state = Object.assign(state, JSON.parse(raw));
+    // balance legacy
+    const b = localStorage.getItem(BALANCE_KEY);
+    if(b!==null) state.balance = Number(b);
+  }catch(e){
+    console.warn('load error', e);
+  }
+}
+function saveState(){
+  try{
+    localStorage.setItem(STATE_KEY, JSON.stringify(state));
+  }catch(e){console.warn('save error', e)}
+}
+
+loadState();
+
+/* UI refs */
+const balanceEl = document.getElementById('balance');
+const tapsEl = document.getElementById('taps');
+const tapCountEl = document.getElementById('tapCount');
+const tapBtn = document.getElementById('tapBtn');
+const tapArea = document.getElementById('tapArea');
+const buyAuto = document.getElementById('buyAuto');
+const buyBoost = document.getElementById('buyBoost');
+const resetBtn = document.getElementById('reset');
+const autoRateEl = document.getElementById('autoRate');
+const boostStatusEl = document.getElementById('boostStatus');
+
+function updateUI(){
+  balanceEl.textContent = Math.floor(state.balance);
+  tapsEl.textContent = state.taps;
+  tapCountEl.textContent = `+${state.tapPower}${isBoostActive()? ' x' : ''}`;
+  autoRateEl.textContent = (state.autoMinerCount * state.autoRatePerMiner * (isBoostActive()?2:1)).toFixed(1);
+  boostStatusEl.textContent = isBoostActive()? 'ON' : 'off';
+}
+function isBoostActive(){ return Date.now() < state.boostActiveUntil }
+
+/* Tap action */
+function doTap(){
+  const multiplier = isBoostActive()? 2 : 1;
+  const amt = state.tapPower * multiplier;
+  state.balance += amt;
+  state.taps += 1;
+  // small animation
+  tapCountEl.style.transform = 'translateY(-8px)';
+  setTimeout(()=> tapCountEl.style.transform = '', 100);
+  saveState(); updateUI();
+}
+
+/* Autominers: run every second */
+let lastAutoTick = Date.now();
+setInterval(()=>{
+  const now = Date.now();
+  const elapsed = (now - lastAutoTick) / 1000;
+  lastAutoTick = now;
+  if(state.autoMinerCount > 0){
+    const multiplier = isBoostActive()? 2 : 1;
+    const add = state.autoMinerCount * state.autoRatePerMiner * elapsed * multiplier;
+    state.balance += add;
+    saveState();
+    updateUI();
+  }
+}, 1000);
+
+/* Buttons */
+tapBtn.addEventListener('click', doTap);
+tapArea.addEventListener('click', (e)=>{ if(e.target!==tapBtn) doTap(); });
+
+buyAuto.addEventListener('click', ()=>{
+  const price = 50 + state.autoMinerCount * 20; // price growth
+  if(state.balance >= price){
+    state.balance -= price;
+    state.autoMinerCount += 1;
+    saveState(); updateUI();
+    alert('Auto-miner bought!');
+  }else alert('Balance too low: need ' + price);
+});
+
+buyBoost.addEventListener('click', ()=>{
+  const price = 100;
+  if(state.balance >= price){
+    state.balance -= price;
+    // boost: +100% for 30 sec
+    state.boostActiveUntil = Date.now() + 30*1000;
+    saveState(); updateUI();
+    alert('Boost activated for 30 seconds!');
+  }else alert('Balance too low: need ' + price);
+});
+
+resetBtn.addEventListener('click', ()=>{
+  if(confirm('Reset local save?')) {
+    state = {balance:0,taps:0,tapPower:1,autoMinerCount:0,autoRatePerMiner:1,boostActiveUntil:0};
+    saveState(); updateUI();
+  }
+});
+
+/* initial UI */
+updateUI();
+
+/* Anti-cheat note (demo):
+   This demo is client-only. For real earn apps you MUST validate server-side.
+   For testing in Acode, use preview and try reload to confirm persistence.
+*/
+</script>
+</body>
+</html>
